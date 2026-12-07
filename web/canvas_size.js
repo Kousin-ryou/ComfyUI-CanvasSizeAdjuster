@@ -1,0 +1,475 @@
+import { app } from "../../scripts/app.js";
+
+const TARGETS = [512, 1024, 2048];
+const MULTIPLES = [6, 8, 16, 32, 64];
+const PRESETS = [
+    "1:1",
+    "4:3", "16:9", "2:1", "21:9",
+    "3:4", "9:16", "1:2", "9:21",
+].map((label) => {
+    const [width, height] = label.split(":").map(Number);
+    return { label, ratio: width / height };
+});
+const DEFAULT = { size: 1024, ratio: 1, scale: 1, multiple: 16, long_side: 1024, preset: null, precise: false };
+const PREVIEW_LIMIT = TARGETS.at(-1);
+const MAX_RATIO = 16;
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 4;
+const MIN_PANEL_HEIGHT = 246;
+
+const stylesheet = document.createElement("link");
+stylesheet.rel = "stylesheet";
+stylesheet.href = new URL("./canvas_size.css?layout=7", import.meta.url).href;
+document.head.append(stylesheet);
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+function decode(value) {
+    try {
+        const { size, ratio, scale, multiple, long_side = size, preset, precise } = JSON.parse(value);
+        if (TARGETS.includes(size) && MULTIPLES.includes(multiple)
+            && Number.isFinite(ratio) && ratio >= 1 / MAX_RATIO && ratio <= MAX_RATIO
+            && Number.isFinite(scale) && scale >= MIN_SCALE && scale <= MAX_SCALE
+            && Number.isFinite(long_side) && long_side > 0) {
+            const locked = PRESETS.find((item) => item.label === preset && Math.abs(item.ratio - ratio) < 1e-9);
+            const settings = { size, ratio, scale, multiple, long_side, preset: locked?.label ?? null, precise: precise === true };
+            settings.long_side = boundedSide(settings);
+            return settings;
+        }
+    } catch {
+        // Empty widget values can occur while the graph is being configured.
+    }
+    return { ...DEFAULT };
+}
+
+function align(length, multiple) {
+    return Math.max(1, Math.floor(length / multiple + 0.5)) * multiple;
+}
+
+function baseLimit({ size, multiple }) {
+    return size - size % multiple;
+}
+
+function boundedSide(settings) {
+    return clamp(settings.long_side, settings.precise ? 1 : settings.multiple, baseLimit(settings));
+}
+
+function frameDimensions(longSide, ratio) {
+    const shortSide = longSide * Math.min(ratio, 1 / ratio);
+    return ratio >= 1 ? [longSide, shortSide] : [shortSide, longSide];
+}
+
+function measure(settings) {
+    const { ratio, scale, multiple, precise } = settings;
+    const shape = frameDimensions(boundedSide(settings), ratio);
+    const base = precise ? shape : shape.map((length) => align(length, multiple));
+    return { shape, base, output: base.map((length) => align(length * scale, multiple)) };
+}
+
+function editDimension(settings, index, value) {
+    const { scale, multiple, preset, ratio } = settings;
+    const output = measure(settings).output;
+    if (!Number.isFinite(value) || value === output[index]) return {};
+
+    const limit = baseLimit(settings);
+    const requested = clamp(align(value, multiple) / scale, 1, limit);
+    if (preset) {
+        const factors = frameDimensions(1, ratio);
+        return { precise: true, long_side: Math.min(limit, requested / factors[index]) };
+    }
+    const other = clamp(output[1 - index] / scale, Math.max(1, requested / MAX_RATIO), Math.min(limit, requested * MAX_RATIO));
+    return {
+        precise: true,
+        ratio: clamp(index === 0 ? requested / other : other / requested, 1 / MAX_RATIO, MAX_RATIO),
+        long_side: Math.max(requested, other),
+    };
+}
+
+function formatRatio(ratio) {
+    return ratio >= 1 ? `${Number(ratio.toFixed(2))}:1` : `1:${Number((1 / ratio).toFixed(2))}`;
+}
+
+function updateOutputNames(graph) {
+    for (const node of graph.nodes ?? []) {
+        if (node.type !== "CanvasSizeAdjuster") continue;
+        const [width, height] = node.outputs ?? [];
+        if (width?.name === "width") width.name = "Width";
+        if (height?.name === "height") height.name = "Height";
+        if (node.inputs) node.inputs = node.inputs.filter((input) => input.name !== "settings" || input.link != null);
+    }
+    for (const subgraph of graph.definitions?.subgraphs ?? []) updateOutputNames(subgraph);
+}
+
+function createWidget(node, name) {
+    const shell = document.createElement("div");
+    shell.className = "canvas-size-shell";
+    shell.innerHTML = `
+        <div class="cs-output-values">
+            <label class="cs-output-value cs-output-width">
+                <span>Width</span><input type="number" min="6" aria-label="Final width in pixels">
+            </label>
+            <label class="cs-output-value cs-output-height">
+                <span>Height</span><input type="number" min="6" aria-label="Final height in pixels">
+            </label>
+        </div>
+        <div class="canvas-size-panel"></div>`;
+    const panel = shell.querySelector(".canvas-size-panel");
+    panel.innerHTML = `
+        <div class="cs-layout">
+            <div class="cs-preview-slot">
+                <div class="cs-preview">
+                    <div class="cs-view" tabindex="0" role="slider" aria-label="Aspect ratio"
+                         aria-valuemin="${1 / MAX_RATIO}" aria-valuemax="${MAX_RATIO}"
+                         title="2048 × 2048 preview. Drag to change aspect ratio.">
+                        <div class="cs-frame" aria-hidden="true">
+                            <span class="cs-grip" title="Drag to resize the frame"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="cs-controls">
+                <div class="cs-limit">
+                    <span class="cs-field-label">Max side</span>
+                    <div class="cs-targets" role="group" aria-label="Maximum side before scaling">
+                        ${TARGETS.map((size) => `<button type="button" data-size="${size}" title="${size} px maximum before scaling">${size}</button>`).join("")}
+                    </div>
+                </div>
+                <div class="cs-result">
+                    <output class="cs-dimensions" aria-label="Output width by height"></output>
+                    <output class="cs-ratio" aria-label="Output aspect ratio" title="Output aspect ratio after alignment"></output>
+                </div>
+                <section class="cs-preset-section" aria-label="Ratio presets">
+                    <div class="cs-preset-heading">Ratio Presets</div>
+                    <div class="cs-presets">
+                        ${PRESETS.map(({ label, ratio }, index) => `
+                            <button type="button" data-preset="${index}" title="${label} aspect ratio">
+                                <span class="cs-thumbnail" aria-hidden="true" style="--shape:${ratio}"></span>
+                                <span>${label}</span>
+                            </button>`).join("")}
+                    </div>
+                </section>
+                <div class="cs-fields">
+                    <div>
+                        <span class="cs-field-label">Pixel Unit</span>
+                        <div class="cs-slider cs-multiple">
+                            <div class="cs-stops" aria-hidden="true">${MULTIPLES.map((value) => `<span>${value}</span>`).join("")}</div>
+                            <input type="range" min="0" max="${MULTIPLES.length - 1}" step="1" aria-label="Pixel Unit" title="Width and height are multiples of this pixel unit">
+                        </div>
+                    </div>
+                    <div>
+                        <span class="cs-field-label">Multiplier</span>
+                        <div class="cs-slider cs-scale">
+                            <button type="button" data-step="-1" aria-label="Decrease multiplier">‹</button>
+                            <div class="cs-scale-center">
+                                <input type="number" min="${MIN_SCALE}" max="${MAX_SCALE}" step="0.01" readonly
+                                       aria-label="Multiplier" title="Drag to adjust, or click to enter a multiplier">
+                                <span class="cs-scale-display" aria-hidden="true"></span>
+                            </div>
+                            <button type="button" data-step="1" aria-label="Increase multiplier">›</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+
+    const editors = [...shell.querySelectorAll(".cs-output-value input")];
+    const targets = panel.querySelectorAll("[data-size]");
+    const presets = panel.querySelectorAll("[data-preset]");
+    const view = panel.querySelector(".cs-view");
+    const frame = panel.querySelector(".cs-frame");
+    const grip = panel.querySelector(".cs-grip");
+    const sizeText = panel.querySelector(".cs-dimensions");
+    const ratioText = panel.querySelector(".cs-ratio");
+    const multiple = panel.querySelector(".cs-multiple input");
+    const stops = panel.querySelectorAll(".cs-stops span");
+    const scale = panel.querySelector(".cs-scale input");
+    const scaleDisplay = panel.querySelector(".cs-scale-display");
+    let state = { ...DEFAULT };
+    let drag;
+    let scaleDrag;
+    let activeEditor;
+
+    function renderFrame(width, height) {
+        frame.style.width = `${width * 100 / PREVIEW_LIMIT}%`;
+        frame.style.height = `${height * 100 / PREVIEW_LIMIT}%`;
+    }
+
+    function render(settings, live = false) {
+        const { size, ratio, scale: factor, multiple: step, preset } = settings;
+        const { shape, base, output } = measure(settings);
+        const [width, height] = output;
+        sizeText.textContent = `${width} × ${height}`;
+        ratioText.textContent = formatRatio(width / height);
+        editors.forEach((editor, index) => {
+            editor.min = step;
+            editor.step = step;
+            editor.max = align(baseLimit(settings) * factor, step);
+            if (editor !== activeEditor) editor.value = output[index];
+        });
+        const preview = live ? shape : preset ? frameDimensions(Math.max(...base), ratio) : base;
+        renderFrame(...preview);
+        view.setAttribute("aria-label", preset ? "Longest side" : "Aspect ratio");
+        view.setAttribute("aria-valuemin", preset ? step : 1 / MAX_RATIO);
+        view.setAttribute("aria-valuemax", preset ? size : MAX_RATIO);
+        view.setAttribute("aria-valuenow", preset ? Math.round(Math.max(...base)) : ratio);
+        view.setAttribute("aria-valuetext", preset ? `${Math.round(Math.max(...base))} pixels` : formatRatio(ratio));
+        view.title = preset ? "2048 × 2048 preview. Drag to resize at the locked ratio." : "2048 × 2048 preview. Drag to change aspect ratio.";
+
+        for (const button of presets) {
+            button.setAttribute("aria-pressed", PRESETS[Number(button.dataset.preset)].label === preset);
+        }
+        for (const target of targets) {
+            target.setAttribute("aria-pressed", Number(target.dataset.size) === size);
+        }
+
+        const stop = MULTIPLES.indexOf(step);
+        stops.forEach((element, index) => element.classList.toggle("cs-active", index === stop));
+        multiple.parentElement.style.setProperty("--cs-stop", stop);
+        multiple.value = stop;
+        multiple.setAttribute("aria-valuetext", `${step} pixels`);
+        scaleDisplay.textContent = `${factor}×`;
+        if (scale.readOnly) scale.value = factor;
+    }
+
+    const widget = node.addDOMWidget(name, "CANVAS_SIZE_SETTINGS", shell, {
+        getValue: () => JSON.stringify(state),
+        setValue: (value) => {
+            state = decode(value);
+            render(state);
+        },
+        getMinHeight: () => MIN_PANEL_HEIGHT,
+        margin: 0,
+        serialize: true,
+        hideOnZoom: false,
+        hideInPanel: true,
+    });
+
+    const layoutObserver = new ResizeObserver(() => {
+        const graphNode = shell.closest(".lg-node");
+        const ports = graphNode && [0, 1].map((index) =>
+            graphNode.querySelector(`.lg-slot--output [data-slot-key$="-out-${index}"]`));
+        const bounds = shell.getBoundingClientRect();
+        const aligned = Boolean(bounds.width && ports?.every(Boolean));
+        shell.classList.toggle("cs-ports-aligned", aligned);
+        if (!aligned) return;
+
+        // Ports and the DOM widget share the canvas transform but have separate layout boxes.
+        const unit = shell.offsetWidth / bounds.width;
+        ports.forEach((port, index) => {
+            const dot = port.getBoundingClientRect();
+            const editor = editors[index].parentElement;
+            const right = (bounds.right - dot.left - dot.width / 2) * unit;
+            editor.style.top = `${(dot.top + dot.height / 2 - bounds.top) * unit}px`;
+            editor.style.right = `calc(${right}px + var(--cs-port-dot-gap))`;
+        });
+    });
+    layoutObserver.observe(shell);
+    const removeWidget = widget.onRemove?.bind(widget);
+    widget.onRemove = () => {
+        layoutObserver.disconnect();
+        removeWidget?.();
+    };
+
+    function commit(change) {
+        const previous = widget.value;
+        const settings = { ...state, ...change };
+        settings.long_side = boundedSide(settings);
+        const next = JSON.stringify(settings);
+        if (next === previous) {
+            render(state);
+            return;
+        }
+        const graph = node.graph;
+        graph?.beforeChange(node);
+        widget.value = next;
+        node.onWidgetChanged?.(name, next, previous, widget);
+        graph?.afterChange(node);
+        node.setDirtyCanvas(true);
+    }
+
+    editors.forEach((editor, index) => {
+        editor.addEventListener("focus", () => {
+            activeEditor = editor;
+            editor.select();
+        });
+        editor.addEventListener("input", () => render({ ...state, ...editDimension(state, index, editor.valueAsNumber) }));
+        editor.addEventListener("blur", () => {
+            if (activeEditor !== editor) return;
+            activeEditor = undefined;
+            commit(editDimension(state, index, editor.valueAsNumber));
+        });
+        editor.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                editor.blur();
+            } else if (event.key === "Escape") {
+                activeEditor = undefined;
+                render(state);
+                editor.blur();
+            }
+        });
+    });
+
+    for (const target of targets) {
+        target.addEventListener("click", () => {
+            const size = Number(target.dataset.size);
+            commit({ size, long_side: state.long_side * size / state.size });
+        });
+    }
+    for (const button of presets) {
+        button.addEventListener("click", () => {
+            const { label, ratio } = PRESETS[Number(button.dataset.preset)];
+            commit({ ratio, preset: state.preset === label ? null : label });
+        });
+    }
+
+    multiple.addEventListener("input", () => render({ ...state, multiple: MULTIPLES[multiple.valueAsNumber] }));
+    multiple.addEventListener("change", () => commit({ multiple: MULTIPLES[multiple.valueAsNumber] }));
+
+    function normalizeScale(value) {
+        if (!Number.isFinite(value)) return state.scale;
+        return clamp(Math.round(value * 100) / 100, MIN_SCALE, MAX_SCALE);
+    }
+
+    function editScale() {
+        scale.readOnly = false;
+        scale.select();
+    }
+
+    for (const button of panel.querySelectorAll("[data-step]")) {
+        button.addEventListener("click", () => commit({ scale: normalizeScale(state.scale + Number(button.dataset.step) * 0.05) }));
+    }
+    scale.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || !scale.readOnly || scaleDrag) return;
+        event.preventDefault();
+        scale.focus({ preventScroll: true });
+        scaleDrag = { id: event.pointerId, x: event.clientX, value: state.scale, moved: false };
+        scale.setPointerCapture(event.pointerId);
+    });
+    scale.addEventListener("pointermove", (event) => {
+        if (event.pointerId !== scaleDrag?.id) return;
+        const delta = event.clientX - scaleDrag.x;
+        if (!scaleDrag.moved && Math.abs(delta) < 4) return;
+        scaleDrag.moved = true;
+        const unit = scale.clientWidth / scale.getBoundingClientRect().width;
+        scaleDrag.value = normalizeScale(state.scale + delta * unit * 0.01);
+        render({ ...state, scale: scaleDrag.value });
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        scale.addEventListener(type, (event) => {
+            if (event.pointerId !== scaleDrag?.id) return;
+            const { moved, value } = scaleDrag;
+            scaleDrag = undefined;
+            if (type !== "pointerup") render(state);
+            else if (moved) commit({ scale: value });
+            else editScale();
+        });
+    }
+    scale.addEventListener("blur", () => {
+        if (scale.readOnly) return;
+        scale.readOnly = true;
+        commit({ scale: normalizeScale(scale.valueAsNumber) });
+    });
+    scale.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            if (scale.readOnly) editScale();
+            else scale.blur();
+        } else if (event.key === "Escape" && !scale.readOnly) {
+            scale.readOnly = true;
+            render(state);
+            scale.blur();
+        } else if (scale.readOnly && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+            event.preventDefault();
+            const direction = event.key === "ArrowRight" || event.key === "ArrowUp" ? 1 : -1;
+            commit({ scale: normalizeScale(state.scale + direction * 0.01) });
+        }
+    });
+
+    view.addEventListener("pointerdown", (event) => {
+        if (event.button !== 0 || drag) return;
+        event.preventDefault();
+        view.focus({ preventScroll: true });
+        const bounds = view.getBoundingClientRect();
+        const box = frame.getBoundingClientRect();
+        const unit = PREVIEW_LIMIT / bounds.width;
+        drag = {
+            id: event.pointerId, x: event.clientX, y: event.clientY,
+            unit, width: box.width * unit, height: box.height * unit,
+            ratio: state.ratio, longSide: state.long_side, resize: event.target === grip,
+        };
+        view.setPointerCapture(event.pointerId);
+    });
+
+    view.addEventListener("pointermove", (event) => {
+        if (event.pointerId !== drag?.id) return;
+        const dx = (event.clientX - drag.x) * drag.unit;
+        const dy = (event.clientY - drag.y) * drag.unit;
+        const min = state.precise ? 1 : state.multiple;
+        const limit = baseLimit(state);
+        if (state.preset) {
+            const [x, y] = frameDimensions(1, state.ratio);
+            const delta = 2 * (dx * x + dy * y) / (x * x + y * y);
+            drag.longSide = clamp(Math.max(drag.width, drag.height) + delta, min, limit);
+        } else if (drag.resize) {
+            // Measure from pointer-down so movement past a limit stays outside it until the pointer returns.
+            const width = clamp(drag.width + 2 * dx, min, limit);
+            const height = clamp(drag.height + 2 * dy, min, limit);
+            drag.ratio = clamp(width / height, 1 / MAX_RATIO, MAX_RATIO);
+            drag.longSide = Math.max(width, height);
+        } else {
+            const change = (3 * dx - 2 * dy) / PREVIEW_LIMIT;
+            drag.ratio = clamp(state.ratio * Math.exp(change), 1 / MAX_RATIO, MAX_RATIO);
+        }
+        view.classList.add("cs-dragging");
+        render({ ...state, ratio: drag.ratio, long_side: drag.longSide }, true);
+    });
+
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        view.addEventListener(type, (event) => {
+            if (event.pointerId !== drag?.id) return;
+            const previous = drag;
+            drag = undefined;
+            view.classList.remove("cs-dragging");
+            if (type === "pointerup") {
+                commit({ ratio: previous.ratio, long_side: previous.longSide });
+            } else {
+                render(state);
+            }
+        });
+    }
+
+    view.addEventListener("keydown", (event) => {
+        const direction = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+        if (direction && !state.preset) {
+            event.preventDefault();
+            const factor = Math.exp(direction * (event.shiftKey ? 0.12 : 0.02));
+            commit({ ratio: clamp(state.ratio * factor, 1 / MAX_RATIO, MAX_RATIO) });
+        } else if (direction || ["+", "=", "-"].includes(event.key)) {
+            event.preventDefault();
+            const step = direction || (event.key === "-" ? -1 : 1);
+            commit({ long_side: (Math.round(state.long_side / state.multiple) + step) * state.multiple });
+        }
+    });
+    for (const type of ["pointerdown", "click", "dblclick", "keydown", "keyup"]) {
+        shell.addEventListener(type, (event) => event.stopPropagation());
+    }
+    render(state);
+
+    return { widget, minWidth: 328 };
+}
+
+app.registerExtension({
+    name: "CanvasSizeAdjuster.Controls",
+    beforeConfigureGraph: updateOutputNames,
+    loadedGraphNode(node) {
+        if (node.type !== "CanvasSizeAdjuster") return;
+        const index = node.inputs.findIndex((input) => input.name === "settings");
+        if (index !== -1) node.removeInput(index);
+    },
+    getCustomWidgets() {
+        return { CANVAS_SIZE_SETTINGS: createWidget };
+    },
+});

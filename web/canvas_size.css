@@ -1,0 +1,562 @@
+.canvas-size-shell {
+    --cs-text: var(--input-text, #e8e8e8);
+    --cs-muted: color-mix(in srgb, var(--cs-text) 68%, transparent);
+    --cs-stroke: color-mix(in srgb, var(--cs-text) 15%, transparent);
+    --cs-surface: var(--comfy-input-bg, #232323);
+    --cs-hover: color-mix(in srgb, var(--cs-text) 8%, var(--cs-surface));
+    --cs-selected: color-mix(in srgb, var(--cs-text) 15%, var(--cs-surface));
+    --cs-line: color-mix(in srgb, var(--cs-text) 31%, transparent);
+    --cs-motion: 200ms cubic-bezier(.22, .72, .28, 1);
+    --cs-port-dot-gap: 12px;
+    position: relative;
+    display: grid;
+    grid-template: 24px minmax(0, 1fr) / minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 222px;
+}
+
+.canvas-size-shell .cs-output-values {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 7px;
+}
+
+.canvas-size-shell .cs-output-value {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--cs-muted);
+    font: 11px/1 system-ui, sans-serif;
+}
+
+.canvas-size-shell .cs-output-value input {
+    box-sizing: border-box;
+    width: 60px;
+    height: 19px;
+    padding: 0 3px;
+    appearance: textfield;
+    border: 1px solid var(--cs-stroke);
+    border-radius: 5px;
+    background: var(--cs-surface);
+    color: var(--cs-text);
+    text-align: center;
+    font: 600 12px/1 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-size-shell .cs-output-value input:hover {
+    background: var(--cs-hover);
+}
+
+.canvas-size-shell .cs-output-value input:focus-visible {
+    outline: 1px solid var(--cs-muted);
+    outline-offset: -1px;
+}
+
+.canvas-size-shell .cs-output-value input::-webkit-inner-spin-button,
+.canvas-size-shell .cs-output-value input::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+.canvas-size-shell.cs-ports-aligned {
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.canvas-size-shell.cs-ports-aligned .cs-output-values {
+    display: contents;
+}
+
+.canvas-size-shell.cs-ports-aligned .cs-output-value {
+    position: absolute;
+    z-index: 2;
+    transform: translateY(-50%);
+}
+
+.canvas-size-shell.cs-ports-aligned .cs-output-value span {
+    display: none;
+}
+
+.lg-node:has(.canvas-size-shell.cs-ports-aligned) .lg-slot--output > div:first-child {
+    margin-inline-end: 67px;
+}
+
+.canvas-size-panel {
+    box-sizing: border-box;
+    container: cs-panel / size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 222px;
+    padding: 5px 7px 8px;
+    overflow: hidden;
+    color: var(--cs-text);
+    font: 12px/1.2 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+.canvas-size-panel .cs-layout {
+    display: grid;
+    grid-template:
+        "limit" 28px
+        "preview" minmax(0, 1fr)
+        "result" 24px
+        "presets" auto
+        "fields" auto / minmax(0, 1fr);
+    gap: 8px;
+    height: min(100%, calc(100cqw + 228px));
+    min-width: 0;
+    min-height: 0;
+}
+
+.canvas-size-panel .cs-controls {
+    display: contents;
+}
+
+.canvas-size-panel .cs-limit { grid-area: limit; }
+.canvas-size-panel .cs-result { grid-area: result; }
+.canvas-size-panel .cs-preset-section { grid-area: presets; }
+.canvas-size-panel .cs-fields { grid-area: fields; }
+
+.canvas-size-panel .cs-preview-slot {
+    grid-area: preview;
+    container-type: size;
+    display: grid;
+    place-items: center;
+}
+
+.canvas-size-panel :is(button, input) {
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    color: inherit;
+    font: inherit;
+}
+
+.canvas-size-panel button {
+    cursor: pointer;
+}
+
+.canvas-size-panel :is(button, .cs-view):focus-visible,
+.canvas-size-panel .cs-slider:has(input:focus-visible) {
+    outline: 1px solid var(--cs-text);
+    outline-offset: -2px;
+}
+
+.canvas-size-panel .cs-limit {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 9px;
+}
+
+.canvas-size-panel .cs-limit .cs-field-label {
+    margin: 0 0 0 2px;
+}
+
+.canvas-size-panel .cs-targets {
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 2px;
+    height: 100%;
+    border: 1px solid var(--cs-stroke);
+    border-radius: 8px;
+    background: var(--cs-surface);
+}
+
+.canvas-size-panel .cs-targets button {
+    padding: 0 3px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--cs-muted);
+    transition: background-color var(--cs-motion), color var(--cs-motion);
+}
+
+.canvas-size-panel .cs-targets button:hover {
+    background: var(--cs-hover);
+    color: var(--cs-text);
+}
+
+.canvas-size-panel .cs-targets button[aria-pressed="true"] {
+    background: var(--cs-selected);
+    color: var(--cs-text);
+    font-weight: 600;
+}
+
+.canvas-size-panel .cs-preview {
+    --cs-grid: color-mix(in srgb, var(--cs-text) 8%, transparent);
+    position: relative;
+    width: min(100cqw, 100cqh);
+    aspect-ratio: 1;
+    border-radius: 7px;
+    box-shadow: inset 0 0 0 1px var(--cs-stroke);
+    background: linear-gradient(var(--cs-grid) 1px, transparent 1px) center / 12.5% 12.5%,
+                linear-gradient(90deg, var(--cs-grid) 1px, transparent 1px) center / 12.5% 12.5%,
+                var(--cs-surface);
+}
+
+.canvas-size-panel .cs-view {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    cursor: grab;
+    touch-action: none;
+}
+
+.canvas-size-panel .cs-view.cs-dragging {
+    cursor: grabbing;
+}
+
+.canvas-size-panel .cs-frame {
+    --cs-guide: color-mix(in srgb, var(--cs-text) 21%, transparent);
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cs-text) 70%, transparent);
+    background: linear-gradient(var(--cs-guide), var(--cs-guide)) left 33.33% / 100% 1px no-repeat,
+                linear-gradient(var(--cs-guide), var(--cs-guide)) left 66.67% / 100% 1px no-repeat,
+                linear-gradient(var(--cs-guide), var(--cs-guide)) 33.33% top / 1px 100% no-repeat,
+                linear-gradient(var(--cs-guide), var(--cs-guide)) 66.67% top / 1px 100% no-repeat,
+                color-mix(in srgb, var(--cs-text) 10%, var(--cs-surface));
+    pointer-events: none;
+    transition: width var(--cs-motion), height var(--cs-motion);
+}
+
+.canvas-size-panel .cs-dragging .cs-frame {
+    transition: none;
+}
+
+.canvas-size-panel .cs-grip {
+    position: absolute;
+    right: -11px;
+    bottom: -11px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    cursor: nwse-resize;
+    pointer-events: auto;
+}
+
+.canvas-size-panel .cs-grip::before {
+    content: "";
+    box-sizing: border-box;
+    width: 8px;
+    height: 8px;
+    border: 1px solid var(--cs-surface);
+    border-radius: 2px;
+    background: var(--cs-text);
+}
+
+.canvas-size-panel .cs-grip:hover::before {
+    box-shadow: 0 0 0 3px var(--cs-line);
+}
+
+.canvas-size-panel .cs-result {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 5px;
+    padding-inline: 2px;
+    white-space: nowrap;
+}
+
+.canvas-size-panel .cs-dimensions {
+    color: var(--cs-text);
+    font-size: clamp(14px, 7.5cqw, 19px);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+}
+
+.canvas-size-panel :is(.cs-ratio, .cs-field-label, .cs-preset-heading) {
+    color: var(--cs-muted);
+    font-size: 11px;
+}
+
+.canvas-size-panel .cs-preset-heading {
+    margin: 0 2px 5px;
+    font-weight: 550;
+}
+
+.canvas-size-panel .cs-presets {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-rows: 38px;
+    gap: 4px;
+}
+
+.canvas-size-panel .cs-presets button {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    grid-template-rows: 18px 12px;
+    gap: 2px;
+    padding: 0;
+    border: 1px solid var(--cs-stroke);
+    border-radius: 5px;
+    background: var(--cs-surface);
+    color: var(--cs-muted);
+    font-size: 11px;
+    white-space: nowrap;
+    transition: background-color var(--cs-motion), border-color var(--cs-motion), color var(--cs-motion);
+}
+
+.canvas-size-panel .cs-presets button:first-child {
+    grid-row: span 2;
+    grid-template-rows: 22px 12px;
+    gap: 5px;
+}
+
+.canvas-size-panel .cs-thumbnail {
+    box-sizing: border-box;
+    width: min(33px, 76%, calc(17px * var(--shape)));
+    aspect-ratio: var(--shape);
+    border: 1px solid var(--cs-line);
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--cs-text) 6%, transparent);
+}
+
+.canvas-size-panel .cs-presets button:first-child .cs-thumbnail {
+    width: min(22px, 76%);
+}
+
+.canvas-size-panel .cs-presets button:hover {
+    background: var(--cs-hover);
+    color: var(--cs-text);
+}
+
+.canvas-size-panel .cs-presets button[aria-pressed="true"] {
+    border-color: var(--cs-line);
+    background: var(--cs-selected);
+    color: var(--cs-text);
+    font-weight: 600;
+}
+
+.canvas-size-panel .cs-presets button[aria-pressed="true"] .cs-thumbnail {
+    border-color: var(--cs-muted);
+    background: color-mix(in srgb, var(--cs-text) 10%, transparent);
+}
+
+.canvas-size-panel .cs-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.canvas-size-panel .cs-field-label {
+    display: block;
+    margin: 0 2px 5px;
+}
+
+.canvas-size-panel .cs-slider {
+    position: relative;
+    box-sizing: border-box;
+    height: 28px;
+    border: 1px solid var(--cs-stroke);
+    border-radius: 6px;
+    background: var(--cs-surface);
+}
+
+.canvas-size-panel .cs-slider input[type="range"] {
+    appearance: none;
+    display: block;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    cursor: pointer;
+    touch-action: none;
+}
+
+.canvas-size-panel .cs-multiple input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+}
+
+.canvas-size-panel .cs-multiple {
+    overflow: hidden;
+}
+
+.canvas-size-panel .cs-multiple::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 20%;
+    transform: translateX(calc(var(--cs-stop, 2) * 100%));
+    background: var(--cs-selected);
+    transition: transform var(--cs-motion);
+    pointer-events: none;
+}
+
+.canvas-size-panel .cs-multiple input::-webkit-slider-thumb {
+    appearance: none;
+    width: 20%;
+    height: 22px;
+}
+
+.canvas-size-panel .cs-multiple input::-moz-range-thumb {
+    width: 20%;
+    height: 22px;
+    border: 0;
+}
+
+.canvas-size-panel .cs-stops {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    pointer-events: none;
+}
+
+.canvas-size-panel .cs-stops span {
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    color: var(--cs-muted);
+    transition: color var(--cs-motion);
+}
+
+.canvas-size-panel .cs-stops .cs-active {
+    color: var(--cs-text);
+    font-weight: 600;
+}
+
+.canvas-size-panel .cs-scale {
+    display: grid;
+    grid-template-columns: min(24%, 22px) minmax(0, 1fr) min(24%, 22px);
+    gap: 1px;
+    padding: 2px;
+}
+
+.canvas-size-panel .cs-scale button {
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--cs-muted);
+    font: 17px/1 system-ui, sans-serif;
+}
+
+.canvas-size-panel .cs-scale-center {
+    position: relative;
+    display: grid;
+    place-items: center;
+    border-radius: 4px;
+    font-weight: 600;
+}
+
+.canvas-size-panel .cs-scale button:hover,
+.canvas-size-panel .cs-scale-center:hover {
+    background: var(--cs-hover);
+    color: var(--cs-text);
+}
+
+.canvas-size-panel .cs-scale-center input {
+    position: absolute;
+    inset: 0;
+    appearance: textfield;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    background: transparent;
+    color: var(--cs-text);
+    text-align: center;
+    user-select: text;
+}
+
+.canvas-size-panel .cs-scale-center input[readonly] {
+    opacity: 0;
+    cursor: ew-resize;
+    touch-action: none;
+}
+
+.canvas-size-panel .cs-scale-display {
+    pointer-events: none;
+}
+
+.canvas-size-panel .cs-scale-center input:not([readonly]) + .cs-scale-display {
+    visibility: hidden;
+}
+
+.canvas-size-panel .cs-scale-center input::-webkit-inner-spin-button,
+.canvas-size-panel .cs-scale-center input::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+}
+
+@container cs-panel (min-width: 485px) {
+    .canvas-size-panel .cs-layout {
+        grid-template: "preview controls" minmax(0, 1fr) / minmax(0, 1.45fr) minmax(0, 1fr);
+        height: 100%;
+        gap: 14px;
+    }
+
+    .canvas-size-panel .cs-controls {
+        grid-area: controls;
+        display: grid;
+        grid-template: "limit" 28px "result" 24px "presets" auto "fields" auto / minmax(0, 1fr);
+        align-self: center;
+        gap: 10px;
+    }
+}
+
+@container cs-panel (max-width: 215px) {
+    .canvas-size-panel .cs-presets {
+        gap: 3px;
+    }
+
+    .canvas-size-panel .cs-presets button {
+        font-size: 10px;
+    }
+
+    .canvas-size-panel .cs-fields {
+        gap: 5px;
+    }
+}
+
+@container cs-panel (max-height: 285px) {
+    .canvas-size-panel .cs-layout {
+        row-gap: 6px;
+    }
+
+    .canvas-size-panel .cs-presets {
+        grid-auto-rows: 30px;
+    }
+
+    .canvas-size-panel .cs-presets button:not(:first-child) {
+        grid-template-rows: 14px 11px;
+        gap: 1px;
+    }
+
+    .canvas-size-panel .cs-thumbnail {
+        width: min(28px, 76%, calc(13px * var(--shape)));
+    }
+
+    .canvas-size-panel .cs-slider {
+        height: 25px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .canvas-size-panel {
+        --cs-motion: 0ms;
+    }
+}
