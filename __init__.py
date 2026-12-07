@@ -1,10 +1,33 @@
 import json
-from math import floor
+from math import floor, sqrt
 
 
 DEFAULT_SETTINGS = '{"size":1024,"ratio":1,"scale":1,"multiple":16,"long_side":1024}'
-MAX_SIDES = (512, 1024, 2048)
-PIXEL_UNITS = (6, 8, 16, 32, 64)
+PIXEL_BUDGET_SIDES = (512, 1024, 2048)
+CANVAS_SIDE = 2048
+PIXEL_UNITS = (8, 16, 32, 64)
+
+
+def _align(length, unit):
+    return max(1, floor(length / unit + 0.5)) * unit
+
+
+def _align_within_budget(width, height, unit, pixels, max_side):
+    pixels = floor(pixels + 1e-8)
+    limit = min(floor(max_side / unit), pixels // (unit * unit)) * unit
+    w = min(limit, _align(width, unit))
+    h = min(limit, _align(height, unit))
+    if w * h <= pixels:
+        return w, h
+    if width == height:
+        side = floor(sqrt(pixels) / unit) * unit
+        return side, side
+    # Nearest rounding can push the area over budget. Keep the closer of the two legal pairs.
+    narrower = (pixels // (h * unit)) * unit
+    shorter = (pixels // (w * unit)) * unit
+    if (narrower - width) ** 2 + (h - height) ** 2 <= (w - width) ** 2 + (shorter - height) ** 2:
+        return narrower, h
+    return w, shorter
 
 
 def _dimensions(settings):
@@ -19,10 +42,12 @@ def _dimensions(settings):
     except (TypeError, ValueError, KeyError) as exc:
         raise ValueError("Invalid canvas size settings.") from exc
 
-    if type(size) is not int or size not in MAX_SIDES:
-        raise ValueError("Maximum side must be 512, 1024, or 2048 pixels.")
+    if type(size) is not int or size not in PIXEL_BUDGET_SIDES:
+        raise ValueError("Max Pixels must be 512², 1024², or 2048².")
+    if type(multiple) is int and multiple == 6:
+        multiple = 8
     if type(multiple) is not int or multiple not in PIXEL_UNITS:
-        raise ValueError("Pixel unit must be 6, 8, 16, 32, or 64.")
+        raise ValueError("Pixel unit must be 8, 16, 32, or 64.")
     if type(ratio) not in (float, int) or not 1 / 16 <= ratio <= 16:
         raise ValueError("Aspect ratio must be between 1:16 and 16:1.")
     if type(scale) not in (float, int) or not 0.25 <= scale <= 4:
@@ -30,17 +55,18 @@ def _dimensions(settings):
     if type(long_side) not in (float, int) or not 0 < long_side < float("inf"):
         raise ValueError("Base side must be a positive number.")
 
-    def align(length):
-        return max(1, floor(length / multiple + 0.5)) * multiple
-
-    limit = size - size % multiple
+    pixels = size * size
+    limit = min(CANVAS_SIDE, size * sqrt(max(ratio, 1 / ratio)))
     base = min(limit, max(1 if precise else multiple, long_side))
     short_side = base * min(ratio, 1 / ratio)
+    width, height = (base, short_side) if ratio >= 1 else (short_side, base)
     # Round direct output edits after scaling. Existing workflows keep their base alignment.
     if not precise:
-        base, short_side = align(base), align(short_side)
-    long_side, short_side = align(base * scale), align(short_side * scale)
-    return (long_side, short_side) if ratio >= 1 else (short_side, long_side)
+        width, height = _align_within_budget(width, height, multiple, pixels, CANVAS_SIDE)
+    width, height = width * scale, height * scale
+    if size == CANVAS_SIDE:
+        return _align(width, multiple), _align(height, multiple)
+    return _align_within_budget(width, height, multiple, pixels * scale * scale, CANVAS_SIDE * scale)
 
 
 class CanvasSizeAdjuster:
@@ -57,7 +83,7 @@ class CanvasSizeAdjuster:
     FUNCTION = "get_size"
     CATEGORY = "utils"
     SEARCH_ALIASES = ["canvas size", "aspect ratio", "resolution", "width height", "画布尺寸调整工具", "分辨率", "宽高"]
-    DESCRIPTION = "Drag the frame or edit Width and Height. Pixel Unit aligns both outputs, and Multiplier scales the base size."
+    DESCRIPTION = "Drag the frame or edit Width and Height. Max Pixels caps the base area before Multiplier."
 
     @classmethod
     def VALIDATE_INPUTS(cls, settings):

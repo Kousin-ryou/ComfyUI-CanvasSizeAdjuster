@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 
 const TARGETS = [512, 1024, 2048];
-const MULTIPLES = [6, 8, 16, 32, 64];
+const MULTIPLES = [8, 16, 32, 64];
 const PRESETS = [
     "1:1",
     "4:3", "16:9", "2:1", "21:9",
@@ -19,7 +19,7 @@ const MIN_PANEL_HEIGHT = 246;
 
 const stylesheet = document.createElement("link");
 stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./canvas_size.css?layout=7", import.meta.url).href;
+stylesheet.href = new URL("./canvas_size.css?layout=8", import.meta.url).href;
 document.head.append(stylesheet);
 
 function clamp(value, min, max) {
@@ -28,7 +28,8 @@ function clamp(value, min, max) {
 
 function decode(value) {
     try {
-        const { size, ratio, scale, multiple, long_side = size, preset, precise } = JSON.parse(value);
+        const { size, ratio, scale, multiple: savedUnit, long_side = size, preset, precise } = JSON.parse(value);
+        const multiple = savedUnit === 6 ? 8 : savedUnit;
         if (TARGETS.includes(size) && MULTIPLES.includes(multiple)
             && Number.isFinite(ratio) && ratio >= 1 / MAX_RATIO && ratio <= MAX_RATIO
             && Number.isFinite(scale) && scale >= MIN_SCALE && scale <= MAX_SCALE
@@ -48,8 +49,8 @@ function align(length, multiple) {
     return Math.max(1, Math.floor(length / multiple + 0.5)) * multiple;
 }
 
-function baseLimit({ size, multiple }) {
-    return size - size % multiple;
+function baseLimit({ size, ratio }) {
+    return Math.min(PREVIEW_LIMIT, size * Math.sqrt(Math.max(ratio, 1 / ratio)));
 }
 
 function boundedSide(settings) {
@@ -61,30 +62,68 @@ function frameDimensions(longSide, ratio) {
     return ratio >= 1 ? [longSide, shortSide] : [shortSide, longSide];
 }
 
+function alignWithinBudget(width, height, unit, pixels, maxSide) {
+    const budget = Math.floor(pixels + 1e-8);
+    const limit = Math.min(Math.floor(maxSide / unit), Math.floor(budget / (unit * unit))) * unit;
+    const w = Math.min(limit, align(width, unit));
+    const h = Math.min(limit, align(height, unit));
+    if (w * h <= budget) return [w, h];
+    if (width === height) {
+        const side = Math.floor(Math.sqrt(budget) / unit) * unit;
+        return [side, side];
+    }
+    const narrower = Math.floor(budget / (h * unit)) * unit;
+    const shorter = Math.floor(budget / (w * unit)) * unit;
+    return (narrower - width) ** 2 + (h - height) ** 2 <= (w - width) ** 2 + (shorter - height) ** 2
+        ? [narrower, h] : [w, shorter];
+}
+
 function measure(settings) {
-    const { ratio, scale, multiple, precise } = settings;
+    const { size, ratio, scale, multiple, precise } = settings;
     const shape = frameDimensions(boundedSide(settings), ratio);
-    const base = precise ? shape : shape.map((length) => align(length, multiple));
-    return { shape, base, output: base.map((length) => align(length * scale, multiple)) };
+    const pixels = size * size;
+    const base = precise ? shape : alignWithinBudget(...shape, multiple, pixels, PREVIEW_LIMIT);
+    const scaled = base.map((length) => length * scale);
+    const output = size === PREVIEW_LIMIT ? scaled.map((length) => align(length, multiple))
+        : alignWithinBudget(...scaled, multiple, pixels * scale * scale, PREVIEW_LIMIT * scale);
+    return { shape, base, output };
 }
 
 function editDimension(settings, index, value) {
-    const { scale, multiple, preset, ratio } = settings;
+    const { size, scale, multiple, preset, ratio } = settings;
     const output = measure(settings).output;
     if (!Number.isFinite(value) || value === output[index]) return {};
 
-    const limit = baseLimit(settings);
-    const requested = clamp(align(value, multiple) / scale, 1, limit);
+    const requested = clamp(align(value, multiple) / scale, 1, PREVIEW_LIMIT);
     if (preset) {
         const factors = frameDimensions(1, ratio);
-        return { precise: true, long_side: Math.min(limit, requested / factors[index]) };
+        return { precise: true, long_side: Math.min(baseLimit(settings), requested / factors[index]) };
     }
-    const other = clamp(output[1 - index] / scale, Math.max(1, requested / MAX_RATIO), Math.min(limit, requested * MAX_RATIO));
+    const available = Math.min(PREVIEW_LIMIT, size * size / requested, requested * MAX_RATIO);
+    const other = clamp(output[1 - index] / scale, Math.max(1, requested / MAX_RATIO), available);
     return {
         precise: true,
         ratio: clamp(index === 0 ? requested / other : other / requested, 1 / MAX_RATIO, MAX_RATIO),
         long_side: Math.max(requested, other),
     };
+}
+
+function limitDrag(width, height, startWidth, startHeight, pixels) {
+    if (width * height <= pixels) return [width, height];
+    const startScale = Math.min(1, Math.sqrt(pixels / (startWidth * startHeight)));
+    const w = startWidth * startScale;
+    const h = startHeight * startScale;
+    const dx = width - w;
+    const dy = height - h;
+    let low = 0;
+    let high = 1;
+    // Clip the gesture along its path so a horizontal drag doesn't shrink the height at the limit.
+    for (let i = 0; i < 20; i++) {
+        const t = (low + high) / 2;
+        if ((w + dx * t) * (h + dy * t) <= pixels) low = t;
+        else high = t;
+    }
+    return [w + dx * low, h + dy * low];
 }
 
 function formatRatio(ratio) {
@@ -108,10 +147,10 @@ function createWidget(node, name) {
     shell.innerHTML = `
         <div class="cs-output-values">
             <label class="cs-output-value cs-output-width">
-                <span>Width</span><input type="number" min="6" aria-label="Final width in pixels">
+                <span>Width</span><input type="number" min="8" aria-label="Final width in pixels">
             </label>
             <label class="cs-output-value cs-output-height">
-                <span>Height</span><input type="number" min="6" aria-label="Final height in pixels">
+                <span>Height</span><input type="number" min="8" aria-label="Final height in pixels">
             </label>
         </div>
         <div class="canvas-size-panel"></div>`;
@@ -131,9 +170,9 @@ function createWidget(node, name) {
             </div>
             <div class="cs-controls">
                 <div class="cs-limit">
-                    <span class="cs-field-label">Max side</span>
-                    <div class="cs-targets" role="group" aria-label="Maximum side before scaling">
-                        ${TARGETS.map((size) => `<button type="button" data-size="${size}" title="${size} px maximum before scaling">${size}</button>`).join("")}
+                    <span class="cs-field-label">Max Pixels</span>
+                    <div class="cs-targets" role="group" aria-label="Maximum total pixels before Multiplier">
+                        ${TARGETS.map((size) => `<button type="button" data-size="${size}" title="${size} × ${size} pixel budget before Multiplier">${size}²</button>`).join("")}
                     </div>
                 </div>
                 <div class="cs-result">
@@ -205,14 +244,14 @@ function createWidget(node, name) {
         editors.forEach((editor, index) => {
             editor.min = step;
             editor.step = step;
-            editor.max = align(baseLimit(settings) * factor, step);
+            editor.max = align((preset ? baseLimit(settings) * frameDimensions(1, ratio)[index] : PREVIEW_LIMIT) * factor, step);
             if (editor !== activeEditor) editor.value = output[index];
         });
-        const preview = live ? shape : preset ? frameDimensions(Math.max(...base), ratio) : base;
+        const preview = live ? shape : preset ? frameDimensions(Math.min(baseLimit(settings), Math.max(...base)), ratio) : base;
         renderFrame(...preview);
         view.setAttribute("aria-label", preset ? "Longest side" : "Aspect ratio");
         view.setAttribute("aria-valuemin", preset ? step : 1 / MAX_RATIO);
-        view.setAttribute("aria-valuemax", preset ? size : MAX_RATIO);
+        view.setAttribute("aria-valuemax", preset ? align(baseLimit(settings), step) : MAX_RATIO);
         view.setAttribute("aria-valuenow", preset ? Math.round(Math.max(...base)) : ratio);
         view.setAttribute("aria-valuetext", preset ? `${Math.round(Math.max(...base))} pixels` : formatRatio(ratio));
         view.title = preset ? "2048 × 2048 preview. Drag to resize at the locked ratio." : "2048 × 2048 preview. Drag to change aspect ratio.";
@@ -315,7 +354,7 @@ function createWidget(node, name) {
     for (const target of targets) {
         target.addEventListener("click", () => {
             const size = Number(target.dataset.size);
-            commit({ size, long_side: state.long_side * size / state.size });
+            commit({ size, long_side: state.long_side * baseLimit({ ...state, size }) / baseLimit(state) });
         });
     }
     for (const button of presets) {
@@ -415,8 +454,8 @@ function createWidget(node, name) {
             drag.longSide = clamp(Math.max(drag.width, drag.height) + delta, min, limit);
         } else if (drag.resize) {
             // Measure from pointer-down so movement past a limit stays outside it until the pointer returns.
-            const width = clamp(drag.width + 2 * dx, min, limit);
-            const height = clamp(drag.height + 2 * dy, min, limit);
+            const [width, height] = limitDrag(clamp(drag.width + 2 * dx, min, PREVIEW_LIMIT),
+                clamp(drag.height + 2 * dy, min, PREVIEW_LIMIT), drag.width, drag.height, state.size * state.size);
             drag.ratio = clamp(width / height, 1 / MAX_RATIO, MAX_RATIO);
             drag.longSide = Math.max(width, height);
         } else {
