@@ -108,22 +108,23 @@ function editDimension(settings, index, value) {
     };
 }
 
-function limitDrag(width, height, startWidth, startHeight, pixels) {
+function stepWithinBudget(width, height, startWidth, startHeight, pixels) {
     if (width * height <= pixels) return [width, height];
-    const startScale = Math.min(1, Math.sqrt(pixels / (startWidth * startHeight)));
-    const w = startWidth * startScale;
-    const h = startHeight * startScale;
-    const dx = width - w;
-    const dy = height - h;
+    // When the pointer contracts one side, free that space before limiting the other side.
+    if (width < startWidth) return [width, pixels / width];
+    if (height < startHeight) return [pixels / height, height];
+    if (pixels - startWidth * startHeight < 1e-6) return [startWidth, startHeight];
+    const dx = width - startWidth;
+    const dy = height - startHeight;
     let low = 0;
     let high = 1;
-    // Clip the gesture along its path so a horizontal drag doesn't shrink the height at the limit.
+    // Intersect an outward movement with the boundary, without pulling either side inward.
     for (let i = 0; i < 20; i++) {
         const t = (low + high) / 2;
-        if ((w + dx * t) * (h + dy * t) <= pixels) low = t;
+        if ((startWidth + dx * t) * (startHeight + dy * t) <= pixels) low = t;
         else high = t;
     }
-    return [w + dx * low, h + dy * low];
+    return [startWidth + dx * low, startHeight + dy * low];
 }
 
 function formatRatio(ratio) {
@@ -247,8 +248,11 @@ function createWidget(node, name) {
             editor.max = align((preset ? baseLimit(settings) * frameDimensions(1, ratio)[index] : PREVIEW_LIMIT) * factor, step);
             if (editor !== activeEditor) editor.value = output[index];
         });
-        const preview = live ? shape : preset ? frameDimensions(Math.min(baseLimit(settings), Math.max(...base)), ratio) : base;
+        const preview = live || size < PREVIEW_LIMIT ? shape
+            : preset ? frameDimensions(Math.min(baseLimit(settings), Math.max(...base)), ratio) : base;
         renderFrame(...preview);
+        if (live) return;
+
         view.setAttribute("aria-label", preset ? "Longest side" : "Aspect ratio");
         view.setAttribute("aria-valuemin", preset ? step : 1 / MAX_RATIO);
         view.setAttribute("aria-valuemax", preset ? align(baseLimit(settings), step) : MAX_RATIO);
@@ -434,9 +438,15 @@ function createWidget(node, name) {
         const bounds = view.getBoundingClientRect();
         const box = frame.getBoundingClientRect();
         const unit = PREVIEW_LIMIT / bounds.width;
+        const incremental = state.size < PREVIEW_LIMIT && (event.target === grip || Boolean(state.preset));
+        const width = box.width * unit;
+        const height = box.height * unit;
+        // Changing presets can leave an earlier shape on screen while its transition finishes.
+        const fit = incremental ? Math.min(1, state.size / Math.sqrt(width * height)) : 1;
         drag = {
             id: event.pointerId, x: event.clientX, y: event.clientY,
-            unit, width: box.width * unit, height: box.height * unit,
+            unit: unit * (incremental ? Math.sqrt(state.size / PREVIEW_LIMIT) : 1),
+            width: width * fit, height: height * fit, incremental,
             ratio: state.ratio, longSide: state.long_side, resize: event.target === grip,
         };
         view.setPointerCapture(event.pointerId);
@@ -446,6 +456,12 @@ function createWidget(node, name) {
         if (event.pointerId !== drag?.id) return;
         const dx = (event.clientX - drag.x) * drag.unit;
         const dy = (event.clientY - drag.y) * drag.unit;
+        if (drag.incremental) {
+            if (dx === 0 && dy === 0) return;
+            // Discard overshoot so the next inward movement takes effect immediately.
+            drag.x = event.clientX;
+            drag.y = event.clientY;
+        }
         const min = state.precise ? 1 : state.multiple;
         const limit = baseLimit(state);
         if (state.preset) {
@@ -453,14 +469,19 @@ function createWidget(node, name) {
             const delta = 2 * (dx * x + dy * y) / (x * x + y * y);
             drag.longSide = clamp(Math.max(drag.width, drag.height) + delta, min, limit);
         } else if (drag.resize) {
-            // Measure from pointer-down so movement past a limit stays outside it until the pointer returns.
-            const [width, height] = limitDrag(clamp(drag.width + 2 * dx, min, PREVIEW_LIMIT),
-                clamp(drag.height + 2 * dy, min, PREVIEW_LIMIT), drag.width, drag.height, state.size * state.size);
+            const targetWidth = clamp(drag.width + 2 * dx, min, PREVIEW_LIMIT);
+            const targetHeight = clamp(drag.height + 2 * dy, min, PREVIEW_LIMIT);
+            const [width, height] = drag.incremental
+                ? stepWithinBudget(targetWidth, targetHeight, drag.width, drag.height, state.size * state.size)
+                : [targetWidth, targetHeight];
             drag.ratio = clamp(width / height, 1 / MAX_RATIO, MAX_RATIO);
-            drag.longSide = Math.max(width, height);
+            drag.longSide = Math.min(Math.max(width, height), baseLimit({ size: state.size, ratio: drag.ratio }));
         } else {
             const change = (3 * dx - 2 * dy) / PREVIEW_LIMIT;
             drag.ratio = clamp(state.ratio * Math.exp(change), 1 / MAX_RATIO, MAX_RATIO);
+        }
+        if (drag.incremental) {
+            [drag.width, drag.height] = frameDimensions(drag.longSide, drag.ratio);
         }
         view.classList.add("cs-dragging");
         render({ ...state, ratio: drag.ratio, long_side: drag.longSide }, true);
