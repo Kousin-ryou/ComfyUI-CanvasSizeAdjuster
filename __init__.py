@@ -63,10 +63,11 @@ def _dimensions(settings):
     # Round direct output edits after scaling. Existing workflows keep their base alignment.
     if not precise:
         width, height = _align_within_budget(width, height, multiple, pixels, CANVAS_SIDE)
+    scale = min(scale, CANVAS_SIDE / max(width, height))
     width, height = width * scale, height * scale
     if size == CANVAS_SIDE:
         return _align(width, multiple), _align(height, multiple)
-    return _align_within_budget(width, height, multiple, pixels * scale * scale, CANVAS_SIDE * scale)
+    return _align_within_budget(width, height, multiple, pixels * scale * scale, CANVAS_SIDE * min(scale, 1))
 
 
 class CanvasSizeAdjuster:
@@ -83,7 +84,7 @@ class CanvasSizeAdjuster:
     FUNCTION = "get_size"
     CATEGORY = "utils"
     SEARCH_ALIASES = ["canvas size", "aspect ratio", "resolution", "width height", "画布尺寸调整工具", "分辨率", "宽高"]
-    DESCRIPTION = "Drag the frame or edit Width and Height. Max Pixels caps the base area before Multiplier."
+    DESCRIPTION = "Max Pixels caps the base area. Multiplier scales the output within 2048 × 2048."
 
     @classmethod
     def VALIDATE_INPUTS(cls, settings):

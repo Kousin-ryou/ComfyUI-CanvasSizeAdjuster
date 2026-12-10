@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 
-const TARGETS = [512, 1024, 1536, 2048];
+const PREVIEW_LIMIT = 2048;
+const TARGETS = [512, 1024, 1536, PREVIEW_LIMIT];
 const MULTIPLES = [8, 16, 32, 64];
 const PRESETS = [
     "1:1",
@@ -11,7 +12,6 @@ const PRESETS = [
     return { label, ratio: width / height };
 });
 const DEFAULT = { size: 1024, ratio: 1, scale: 1, multiple: 16, long_side: 1024, preset: null, precise: false };
-const PREVIEW_LIMIT = TARGETS.at(-1);
 const MAX_RATIO = 16;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
@@ -90,18 +90,21 @@ function measure(settings) {
     const shape = frameDimensions(boundedSide(settings), ratio);
     const pixels = size * size;
     const base = precise ? shape : alignWithinBudget(...shape, multiple, pixels, PREVIEW_LIMIT);
-    const scaled = base.map((length) => length * scale);
+    const factor = Math.min(scale, PREVIEW_LIMIT / Math.max(...base));
+    const scaled = base.map((length) => length * factor);
     const output = size === PREVIEW_LIMIT ? scaled.map((length) => align(length, multiple))
-        : alignWithinBudget(...scaled, multiple, pixels * scale * scale, PREVIEW_LIMIT * scale);
+        : alignWithinBudget(...scaled, multiple, pixels * factor * factor, PREVIEW_LIMIT * Math.min(factor, 1));
     return { shape, base, output };
 }
 
 function editDimension(settings, index, value) {
     const { size, scale, multiple, preset, ratio } = settings;
     const output = measure(settings).output;
-    if (!Number.isFinite(value) || value === output[index]) return {};
+    if (!Number.isFinite(value)) return {};
+    const target = Math.min(PREVIEW_LIMIT, align(value, multiple));
+    if (target === output[index]) return {};
 
-    const requested = clamp(align(value, multiple) / scale, 1, PREVIEW_LIMIT);
+    const requested = clamp(target / scale, 1, PREVIEW_LIMIT);
     if (preset) {
         const factors = frameDimensions(1, ratio);
         return { precise: true, long_side: Math.min(baseLimit(settings), requested / factors[index]) };
@@ -251,10 +254,12 @@ function createWidget(node, name) {
         const [width, height] = output;
         sizeText.textContent = `${width} × ${height}`;
         ratioText.textContent = formatRatio(width / height);
+        const maxOutputSide = Math.min(PREVIEW_LIMIT, (preset ? baseLimit(settings) : PREVIEW_LIMIT) * factor);
+        const maxOutput = preset ? frameDimensions(maxOutputSide, ratio) : [maxOutputSide, maxOutputSide];
         editors.forEach((editor, index) => {
             editor.min = step;
             editor.step = step;
-            editor.max = align((preset ? baseLimit(settings) * frameDimensions(1, ratio)[index] : PREVIEW_LIMIT) * factor, step);
+            editor.max = align(maxOutput[index], step);
             if (editor !== activeEditor) editor.value = output[index];
         });
         const preview = live || size < PREVIEW_LIMIT ? shape
