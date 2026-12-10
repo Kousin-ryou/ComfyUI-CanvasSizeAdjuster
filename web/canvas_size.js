@@ -15,12 +15,19 @@ const PREVIEW_LIMIT = TARGETS.at(-1);
 const MAX_RATIO = 16;
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
-const MIN_PANEL_HEIGHT = 246;
+const STACKED_PANEL_HEIGHT = 336;
+const SIDE_BY_SIDE_PANEL_HEIGHT = 240;
+const SIDE_BY_SIDE_WIDTH = 499;
+const PORT_ROW_HEIGHT = 24;
 
 const stylesheet = document.createElement("link");
 stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./canvas_size.css?layout=9", import.meta.url).href;
+stylesheet.href = new URL("./canvas_size.css?layout=10", import.meta.url).href;
 document.head.append(stylesheet);
+
+function panelMinimumHeight(width) {
+    return width >= SIDE_BY_SIDE_WIDTH ? SIDE_BY_SIDE_PANEL_HEIGHT : STACKED_PANEL_HEIGHT;
+}
 
 function clamp(value, min, max) {
     return Math.max(min, Math.min(max, value));
@@ -145,6 +152,8 @@ function updateOutputNames(graph) {
 function createWidget(node, name) {
     const shell = document.createElement("div");
     shell.className = "canvas-size-shell";
+    shell.style.setProperty("--cs-panel-min-height", `${STACKED_PANEL_HEIGHT}px`);
+    shell.style.setProperty("--cs-port-row-height", `${PORT_ROW_HEIGHT}px`);
     shell.innerHTML = `
         <div class="cs-output-values">
             <label class="cs-output-value cs-output-width">
@@ -282,14 +291,23 @@ function createWidget(node, name) {
             state = decode(value);
             render(state);
         },
-        getMinHeight: () => MIN_PANEL_HEIGHT,
+        getMinHeight: () => {
+            const width = shell.offsetWidth || node.size[0] - 24;
+            const portRow = shell.classList.contains("cs-ports-aligned") ? 0 : PORT_ROW_HEIGHT;
+            return panelMinimumHeight(width) + portRow;
+        },
         margin: 0,
         serialize: true,
         hideOnZoom: false,
         hideInPanel: true,
     });
 
-    const layoutObserver = new ResizeObserver(() => {
+    const layoutObserver = new ResizeObserver(([entry]) => {
+        const { width } = entry.contentRect;
+        if (width > 0) {
+            shell.classList.toggle("cs-side-by-side", width >= SIDE_BY_SIDE_WIDTH);
+            shell.style.setProperty("--cs-panel-min-height", `${panelMinimumHeight(width)}px`);
+        }
         const graphNode = shell.closest(".lg-node");
         const ports = graphNode && [0, 1].map((index) =>
             graphNode.querySelector(`.lg-slot--output [data-slot-key$="-out-${index}"]`));
