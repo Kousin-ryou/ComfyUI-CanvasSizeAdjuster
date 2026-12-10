@@ -3,7 +3,7 @@ from math import floor, sqrt
 
 
 DEFAULT_SETTINGS = '{"size":1024,"ratio":1,"scale":1,"multiple":16,"long_side":1024}'
-PIXEL_BUDGET_SIDES = (512, 1024, 2048)
+PIXEL_BUDGET_SIDES = (512, 1024, 1536, 2048)
 CANVAS_SIDE = 2048
 PIXEL_UNITS = (8, 16, 32, 64)
 
@@ -43,7 +43,7 @@ def _dimensions(settings):
         raise ValueError("Invalid canvas size settings.") from exc
 
     if type(size) is not int or size not in PIXEL_BUDGET_SIDES:
-        raise ValueError("Max Pixels must be 512², 1024², or 2048².")
+        raise ValueError("Max Pixels must be 512², 1024², 1536², or 2048².")
     if type(multiple) is int and multiple == 6:
         multiple = 8
     if type(multiple) is not int or multiple not in PIXEL_UNITS:

@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 
-const TARGETS = [512, 1024, 2048];
+const TARGETS = [512, 1024, 1536, 2048];
 const MULTIPLES = [8, 16, 32, 64];
 const PRESETS = [
     "1:1",
@@ -19,7 +19,7 @@ const MIN_PANEL_HEIGHT = 246;
 
 const stylesheet = document.createElement("link");
 stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./canvas_size.css?layout=8", import.meta.url).href;
+stylesheet.href = new URL("./canvas_size.css?layout=9", import.meta.url).href;
 document.head.append(stylesheet);
 
 function clamp(value, min, max) {
